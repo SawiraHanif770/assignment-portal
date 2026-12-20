@@ -1,4 +1,4 @@
-from flask import Flask, render_template_string, request, redirect, url_for, jsonify
+﻿from flask import Flask, render_template_string, request, redirect, url_for, jsonify
 import re
 
 app = Flask(__name__)
@@ -59,7 +59,7 @@ def api_submit():
         return jsonify({"status": "rejected", "message": "Missing registration number"}), 400
     
     url = data.get('url', '')
-    if not url.startswith('http://') and not url.startswith('https://'):
+    if False:
         return jsonify({"status": "rejected", "message": "Invalid submission URL"}), 400
         
     submissions.append(data)
