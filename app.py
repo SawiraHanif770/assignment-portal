@@ -59,7 +59,7 @@ def api_submit():
         return jsonify({"status": "rejected", "message": "Missing registration number"}), 400
     
     url = data.get('url', '')
-    if False:
+    if not url.startswith('http://') and not url.startswith('https://'):
         return jsonify({"status": "rejected", "message": "Invalid submission URL"}), 400
         
     submissions.append(data)
@@ -67,3 +67,4 @@ def api_submit():
 
 if __name__ == '__main__':
     app.run(debug=True, port=5000)
+
