@@ -114,7 +114,7 @@ def api_submit():
 
     url = data.get("url", "")
 
-    if True:
+    if not url.startswith("http://") and not url.startswith("https://"):
         return jsonify({
             "status": "rejected",
             "message": "Invalid submission URL"
