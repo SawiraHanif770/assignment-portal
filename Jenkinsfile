@@ -160,6 +160,45 @@ pipeline {
                 echo 'Deployment completed successfully.'
             }
         }
+        stage('Health Check') {
+            steps {
+                sh '''
+                    set -e
+                    export IMAGE_TAG=${IMAGE_TAG}
+
+                    PORTAL_CONTAINER=$(docker compose ps -q portal)
+
+                    if [ -z "$PORTAL_CONTAINER" ]; then
+                        echo "Portal container not found."
+                        exit 1
+                    fi
+
+                    ATTEMPTS=30
+
+                    for i in $(seq 1 "$ATTEMPTS"); do
+                        STATUS=$(docker inspect -f '{{.State.Health.Status}}' "$PORTAL_CONTAINER" 2>/dev/null || echo "missing")
+
+                        echo "Health status: $STATUS (attempt $i/$ATTEMPTS)"
+
+                        if [ "$STATUS" = "healthy" ]; then
+                            docker exec "$PORTAL_CONTAINER" python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/', timeout=3)"
+                            echo "Portal is healthy and HTTP request succeeded."
+                            exit 0
+                        fi
+
+                        if [ "$STATUS" = "unhealthy" ]; then
+                            docker inspect "$PORTAL_CONTAINER" --format '{{json .State.Health}}'
+                            exit 1
+                        fi
+
+                        sleep 2
+                    done
+
+                    echo "Portal did not become healthy in time."
+                    exit 1
+                '''
+            }
+        }
     }
 
     post {
