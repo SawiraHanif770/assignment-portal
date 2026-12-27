@@ -22,3 +22,5 @@ Run tests:
 
 Bash
 python -m pytest
+
+Webhook automatic trigger test - December 27, 2026
