@@ -1,0 +1,13 @@
+
+.git
+.github
+__pycache__
+.pytest_cache
+*.pyc
+.env
+venv
+.venv
+ngrok.exe
+ngrok-v3-stable-windows-amd64
+ngrok-v3-stable-windows-amd64.zip
+test-report.json

@@ -1,10 +1,17 @@
-﻿from flask import Flask, render_template_string, request, redirect, url_for, jsonify
+﻿
+import os
 import re
+import json
+from pathlib import Path
+from flask import Flask, render_template_string, request, redirect, url_for, jsonify
 
 app = Flask(__name__)
 
-# In-memory database for submissions
-submissions = []
+# Read configuration from environment variables
+DATA_DIR = os.environ.get("DATA_DIR", "data")
+PORT = int(os.environ.get("PORT", 5000))
+
+app.config["DATA_DIR"] = DATA_DIR
 
 HTML_TEMPLATE = '''
 <!doctype html>
@@ -24,47 +31,108 @@ HTML_TEMPLATE = '''
   <h3>Submissions List</h3>
   <ul>
     {% for sub in submissions %}
-      <li>{{ sub.name }} ({{ sub.reg_no }}) - {{ sub.title }}: <a href="{{ sub.url }}" target="_blank">{{ sub.url }}</a></li>
+      <li>{{ sub.name }} ({{ sub.reg_no }}) - {{ sub.title }}:
+      <a href="{{ sub.url }}" target="_blank">{{ sub.url }}</a></li>
     {% endfor %}
   </ul>
 </div>
 '''
 
-@app.route('/', methods=['GET', 'POST'])
+
+# Get the JSON storage file
+def get_storage_file():
+    data_dir = Path(app.config["DATA_DIR"])
+    data_dir.mkdir(parents=True, exist_ok=True)
+    return data_dir / "submissions.json"
+
+
+# Load submissions from JSON file
+def load_submissions():
+    storage_file = get_storage_file()
+
+    if not storage_file.exists():
+        return []
+
+    with open(storage_file, "r", encoding="utf-8") as file:
+        return json.load(file)
+
+
+# Save submissions to JSON file
+def save_submissions(submissions):
+    storage_file = get_storage_file()
+
+    with open(storage_file, "w", encoding="utf-8") as file:
+        json.dump(submissions, file, indent=4)
+
+
+@app.route("/", methods=["GET", "POST"])
 def index():
     error = None
-    if request.method == 'POST':
-        name = request.form.get('name')
-        reg_no = request.form.get('reg_no')
-        title = request.form.get('title')
-        url = request.form.get('url')
 
-        # Validation logic
-        url_pattern = re.compile(r'^(https?://)?[\w-]+(\.[\w-]+)+[/#?]?.*$')
-        
+    if request.method == "POST":
+        name = request.form.get("name", "")
+        reg_no = request.form.get("reg_no", "")
+        title = request.form.get("title", "")
+        url = request.form.get("url", "")
+
+        url_pattern = re.compile(
+            r'^(https?://)?[\w-]+(\.[\w-]+)+[/#?]?.*$'
+        )
+
         if not reg_no:
             error = "Missing registration number"
         elif not url or not url_pattern.match(url):
             error = "Invalid submission URL"
         else:
-            submissions.append({'name': name, 'reg_no': reg_no, 'title': title, 'url': url})
-            return redirect(url_for('index'))
+            submissions = load_submissions()
+            submissions.append({
+                "name": name,
+                "reg_no": reg_no,
+                "title": title,
+                "url": url
+            })
+            save_submissions(submissions)
 
-    return render_template_string(HTML_TEMPLATE, submissions=submissions, error=error)
+            return redirect(url_for("index"))
 
-@app.route('/api/submit', methods=['POST'])
+    return render_template_string(
+        HTML_TEMPLATE,
+        submissions=load_submissions(),
+        error=error
+    )
+
+
+@app.route("/api/submit", methods=["POST"])
 def api_submit():
-    data = request.json
-    if not data or not data.get('reg_no'):
-        return jsonify({"status": "rejected", "message": "Missing registration number"}), 400
-    
-    url = data.get('url', '')
-    if not url.startswith('http://') and not url.startswith('https://'):
-        return jsonify({"status": "rejected", "message": "Invalid submission URL"}), 400
-        
+    data = request.get_json(silent=True)
+
+    if not data or not data.get("reg_no"):
+        return jsonify({
+            "status": "rejected",
+            "message": "Missing registration number"
+        }), 400
+
+    url = data.get("url", "")
+
+    if not url.startswith("http://") and not url.startswith("https://"):
+        return jsonify({
+            "status": "rejected",
+            "message": "Invalid submission URL"
+        }), 400
+
+    submissions = load_submissions()
     submissions.append(data)
-    return jsonify({"status": "saved", "message": "The submission is saved and appears in the submission list."}), 200
+    save_submissions(submissions)
 
-if __name__ == '__main__':
-    app.run(debug=True, port=5000)
+    return jsonify({
+        "status": "saved",
+        "message": "The submission is saved and appears in the submission list."
+    }), 200
 
+
+if __name__ == "__main__":
+    app.run(
+        host="0.0.0.0",
+        port=PORT,
+        debug=False
+    )

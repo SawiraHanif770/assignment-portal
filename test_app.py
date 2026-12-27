@@ -1,12 +1,19 @@
+
 import pytest
-from app import app, submissions
+from app import app
+
 
 @pytest.fixture
-def client():
-    app.config['TESTING'] = True
+def client(tmp_path):
+    app.config["TESTING"] = True
+
+    # Each test gets its own temporary storage
+    app.config["DATA_DIR"] = str(tmp_path)
+
     with app.test_client() as client:
         yield client
-    submissions.clear()
+
+
 def test_valid_submission(client):
     response = client.post('/api/submit', json={
         "name": "Sawira Bibi",
@@ -14,9 +21,10 @@ def test_valid_submission(client):
         "title": "DevOps Lab",
         "url": "https://github.com/example/repo"
     })
-    
-    assert response.status_code == 200  
+
+    assert response.status_code == 200
     assert response.json["status"] == "saved"
+
 
 def test_missing_reg_no(client):
     response = client.post('/api/submit', json={
@@ -25,8 +33,10 @@ def test_missing_reg_no(client):
         "title": "DevOps Lab",
         "url": "https://github.com/example/repo"
     })
+
     assert response.status_code == 400
     assert "Missing registration number" in response.json["message"]
+
 
 def test_invalid_url(client):
     response = client.post('/api/submit', json={
@@ -35,5 +45,6 @@ def test_invalid_url(client):
         "title": "DevOps Lab",
         "url": "invalid-url-format"
     })
+
     assert response.status_code == 400
     assert "Invalid submission URL" in response.json["message"]

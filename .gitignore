@@ -1,6 +1,25 @@
+data/
+test_data/
+test-report.json
+reports/
+# Python files
 __pycache__/
 *.py[cod]
 .pytest_cache/
-.venv/
 venv/
+.venv/
+env/
+
+# Local application data and reports
+data/
+test_data/
+test-report.json
+reports/
+
+# Environment secrets
 .env
+
+# Local tools
+ngrok.exe
+ngrok-v3-stable-windows-amd64/
+ngrok-v3-stable-windows-amd64.zip
