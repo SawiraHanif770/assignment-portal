@@ -1,3 +1,4 @@
+
 pipeline {
     agent {
         label 'linux-fa23-bse-024'
@@ -10,6 +11,12 @@ pipeline {
     options {
         timestamps()
         disableConcurrentBuilds()
+    }
+
+    environment {
+        IMAGE_NAME = 'assignment-portal'
+        IMAGE_TAG = "${BUILD_NUMBER}"
+        COMPOSE_PROJECT_NAME = 'assignment-portal'
     }
 
     stages {
@@ -26,107 +33,108 @@ pipeline {
                     echo "Job: $JOB_NAME"
                     echo "Build: $BUILD_NUMBER"
                     echo "Agent: $NODE_NAME"
-                    echo "Workspace: $WORKSPACE"
                     python3 --version
                     git --version
+                    docker version
+                    docker compose version
                 '''
             }
         }
 
-        stage('Install Dependencies') {
+        stage('Build Docker Image') {
             steps {
                 sh '''
-                    python3 -m venv .venv
-                    .venv/bin/python -m pip install --upgrade pip
-                    .venv/bin/python -m pip install -r requirements.txt
+                    docker build \
+                      -t ${IMAGE_NAME}:${IMAGE_TAG} \
+                      -t ${IMAGE_NAME}:latest .
                 '''
             }
         }
 
-        stage('Test') {
+        stage('Test with Docker') {
             steps {
-                script {
-                    sh 'mkdir -p reports'
+                sh '''
+                    set -e
+                    mkdir -p reports
 
-                    int testExitCode = sh(
-                        returnStatus: true,
-                        script: '.venv/bin/python -m pytest -v --junitxml=reports/junit.xml'
-                    )
+                    TEST_CONTAINER=$(docker create \
+                      -e DATA_DIR=/tmp/test-data \
+                      ${IMAGE_NAME}:${IMAGE_TAG} \
+                      pytest -v --junitxml=/tmp/docker-junit.xml)
 
-                    env.TEST_EXIT_CODE = "${testExitCode}"
-
-                    if (testExitCode != 0) {
-                        currentBuild.result = 'FAILURE'
-                        echo 'One or more tests failed. Report generation will continue.'
-                    } else {
-                        echo 'All tests passed.'
+                    cleanup() {
+                        docker rm -f "$TEST_CONTAINER" >/dev/null 2>&1 || true
                     }
-                }
-            }
-        }
+                    trap cleanup EXIT
 
-        stage('Generate Report') {
-            steps {
-                sh '''
-                    python3 - <<'PY'
-import xml.etree.ElementTree as ET
-import json
-import os
+                    TEST_EXIT_CODE=0
+                    docker start -a "$TEST_CONTAINER" || TEST_EXIT_CODE=$?
 
-root = ET.parse('reports/junit.xml').getroot()
+                    docker cp "$TEST_CONTAINER:/tmp/docker-junit.xml" \
+                      reports/docker-junit.xml
 
-if root.tag == 'testsuite':
-    suites = [root]
-else:
-    suites = root.findall('testsuite')
-
-total = sum(int(s.get('tests', 0)) for s in suites)
-failures = sum(int(s.get('failures', 0)) for s in suites)
-errors = sum(int(s.get('errors', 0)) for s in suites)
-skipped = sum(int(s.get('skipped', 0)) for s in suites)
-
-failed = failures + errors
-passed = total - failed - skipped
-
-report = {
-    "job_name": os.environ.get("JOB_NAME"),
-    "build_number": os.environ.get("BUILD_NUMBER"),
-    "agent_name": os.environ.get("NODE_NAME"),
-    "total_tests": total,
-    "passed": passed,
-    "failed": failed,
-    "skipped": skipped,
-    "result": "SUCCESS" if os.environ.get("TEST_EXIT_CODE") == "0" else "FAILURE"
-}
-
-os.makedirs('reports', exist_ok=True)
-
-with open('reports/test-report.json', 'w') as file:
-    json.dump(report, file, indent=4)
-
-print(json.dumps(report, indent=4))
-PY
+                    exit "$TEST_EXIT_CODE"
                 '''
             }
         }
 
-        stage('Archive Artifacts') {
+        stage('Test with Compose') {
             steps {
-                archiveArtifacts artifacts: 'reports/**', allowEmptyArchive: false
+                sh '''
+                    set -e
+                    mkdir -p reports
+                    export IMAGE_TAG=${IMAGE_TAG}
+
+                    docker compose --profile testing build test
+
+                    TEST_CONTAINER=$(docker compose \
+                      --profile testing run -d test)
+
+                    cleanup() {
+                        docker rm -f "$TEST_CONTAINER" >/dev/null 2>&1 || true
+                    }
+                    trap cleanup EXIT
+
+                    docker wait "$TEST_CONTAINER" >/dev/null
+
+                    EXIT_CODE=$(docker inspect \
+                      -f '{{.State.ExitCode}}' "$TEST_CONTAINER")
+
+                    docker cp "$TEST_CONTAINER:/app/test-results/compose-junit.xml" \
+                      reports/compose-junit.xml
+
+                    docker logs "$TEST_CONTAINER"
+
+                    exit "$EXIT_CODE"
+                '''
             }
         }
 
-        stage('Send Report') {
+        stage('Deploy') {
             steps {
                 sh '''
-                    curl --fail --silent --show-error \
-                        --retry 5 --retry-delay 2 --retry-connrefused \
-                        -X POST \
-                        -H "Content-Type: application/json" \
-                        --data-binary @reports/test-report.json \
-                        http://host.docker.internal:5001/report
+                    export IMAGE_TAG=${IMAGE_TAG}
+
+                    docker compose up -d \
+                      --no-build \
+                      --no-deps portal
+
+                    docker compose ps
                 '''
+                echo 'Deployment completed successfully.'
             }
+        }
+    }
+
+    post {
+        always {
+            script {
+                junit(
+                    testResults: 'reports/*-junit.xml',
+                    allowEmptyResults: true
+                )
+            }
+            echo 'Pipeline execution completed.'
         }
     }
 }

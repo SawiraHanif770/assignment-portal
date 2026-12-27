@@ -1,6 +1,9 @@
 services:
   portal:
-    build: .
+    image: assignment-portal:${IMAGE_TAG:-latest}
+    build:
+      context: .
+      dockerfile: Dockerfile
     ports:
       - "5000:5000"
     environment:
@@ -8,10 +11,20 @@ services:
       PORT: "5000"
     volumes:
       - portal-data:/app/data
+    restart: unless-stopped
 
   test:
-    build: .
-    command: ["pytest", "-v"]
+    image: assignment-portal:${IMAGE_TAG:-latest}
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command:
+      - sh
+      - -c
+      - mkdir -p /app/test-results && pytest -v --junitxml=/app/test-results/compose-junit.xml
+    environment:
+      DATA_DIR: /tmp/test-data
+      PORT: "5000"
     profiles:
       - testing
 
