@@ -110,6 +110,42 @@ pipeline {
             }
         }
 
+        stage('Push Image to Docker Hub') {
+            steps {
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: 'dockerhub-creds',
+                        usernameVariable: 'DOCKERHUB_USERNAME',
+                        passwordVariable: 'DOCKERHUB_PASSWORD'
+                    )
+                ]) {
+                    sh '''
+                        set -e
+
+                        COMMIT_SHA=$(git rev-parse HEAD)
+                        DOCKERHUB_IMAGE="sawira756/assignment-portal"
+
+                        docker tag \
+                          ${IMAGE_NAME}:${IMAGE_TAG} \
+                          ${DOCKERHUB_IMAGE}:${COMMIT_SHA}
+
+                        printf '%s' "$DOCKERHUB_PASSWORD" | \
+                          docker login \
+                            --username "$DOCKERHUB_USERNAME" \
+                            --password-stdin >/dev/null
+
+                        docker push ${DOCKERHUB_IMAGE}:${COMMIT_SHA}
+
+                        docker logout >/dev/null 2>&1 || true
+
+                        echo "Docker Hub image pushed successfully."
+                        echo "Image: ${DOCKERHUB_IMAGE}:${COMMIT_SHA}"
+                    '''
+                }
+            }
+        }
+
+
         stage('Deploy') {
             steps {
                 sh '''
